@@ -1,0 +1,15 @@
+# 构建产物
+.buildozer/
+bin/
+*.apk
+*.aab
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 其他
+*.log
+.DS_Store

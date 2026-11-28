@@ -1,0 +1,63 @@
+#:kivy 2.0
+
+<HeadlineItem>:
+    size_hint_y: None
+    height: '54dp'
+    padding: '10dp', '4dp'
+    BoxLayout:
+        orientation: 'vertical'
+        Label:
+            text: '[b][color=#1976D2]{}[/color][/b]  {}'.format(root.source, root.title)
+            markup: True
+            text_size: self.width, None
+            shorten: True
+            shorten_from: 'right'
+            halign: 'left'
+            valign: 'middle'
+
+<Root>:
+    orientation: 'vertical'
+    padding: '10dp'
+    spacing: '6dp'
+    BoxLayout:
+        size_hint_y: None
+        height: '46dp'
+        Label:
+            text: '新闻头条'
+            font_size: '20sp'
+            bold: True
+            halign: 'left'
+            size_hint_x: 0.6
+        Button:
+            text: '刷新四站'
+            size_hint_x: 0.4
+            on_release: root.refresh()
+    BoxLayout:
+        size_hint_y: None
+        height: '44dp'
+        TextInput:
+            id: url_input
+            hint_text: '输入任意网址，例如 example.com/news'
+            multiline: False
+            size_hint_x: 0.7
+        Button:
+            text: '抓取'
+            size_hint_x: 0.3
+            on_release: root.grab_custom()
+    Label:
+        text: root.status
+        size_hint_y: None
+        height: '22dp'
+        font_size: '13sp'
+        color: 0.4, 0.4, 0.4, 1
+        halign: 'left'
+        text_size: self.width, None
+    HeadlineList:
+        id: list
+        viewclass: 'HeadlineItem'
+        RecycleBoxLayout:
+            default_size: None, '54dp'
+            default_size_hint: 1, None
+            size_hint_y: None
+            height: self.minimum_height
+            orientation: 'vertical'
