@@ -5,6 +5,9 @@ on:
   push:
     branches: [main, master]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,15 +33,13 @@ jobs:
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install buildozer cython
 
-      # 第一次构建：让 buildozer 把 Android SDK/NDK 下载解压好。
-      # 这一步会因为许可证未接受而失败，这是预期的，继续往下走即可。
+      # 第一次构建：让 buildozer 把 Android SDK/NDK 下载解压好（会因许可证失败，预期内）
       - name: First pass (download SDK & NDK)
         continue-on-error: true
         run: |
           buildozer android debug 2>&1 | tee buildozer-first.log || true
 
-      # 关键修复：把 6 个许可证写到 buildozer 自己的 SDK 目录（sdkmanager 用
-      # --sdk_root 指向这里，所以许可证必须放在这个 licenses/ 目录，而不是 ~/.android/licenses/）
+      # 关键修复：把许可证写到 buildozer 自己的 SDK 目录
       - name: Write SDK licenses to buildozer SDK dir
         run: |
           SDK="$HOME/.buildozer/android/platform/android-sdk"
@@ -50,10 +51,8 @@ jobs:
           printf '33b6a2b64607f11b759f320ef9dff4ae5c47d97a\n' > "$SDK/licenses/google-gdk-license"
           printf 'e9acab5b5fbb560a72cfaecce8946896ff6aab9d\n' > "$SDK/licenses/mips-android-sysimage-license"
           cp "$SDK/licenses/"* "$HOME/.android/licenses/"
-          echo "=== SDK licenses 目录 ==="
-          ls -la "$SDK/licenses"
 
-      # 第二次构建：许可证已就位，正常编译出 APK
+      # 第二次构建：许可证已就位，正常编译
       - name: Build APK (second pass)
         run: |
           set -o pipefail
@@ -62,10 +61,23 @@ jobs:
       - name: Report build log (always)
         if: always()
         run: |
-          echo "## Buildozer 日志（最后 150 行）" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Buildozer 日志（最后 200 行）" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          tail -n 150 buildozer.log >> "$GITHUB_STEP_SUMMARY" || echo "(无日志)" >> "$GITHUB_STEP_SUMMARY"
+          tail -n 200 buildozer.log >> "$GITHUB_STEP_SUMMARY" || echo "(无日志)" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      # 失败时把日志提交到独立分支，便于排查（不触发新构建，因为只推 build-log 分支）
+      - name: Save build log to branch (on failure)
+        if: failure()
+        run: |
+          git config user.email "actions@github.com"
+          git config user.name "github-actions"
+          mkdir -p logs
+          cp buildozer.log logs/buildozer.log 2>/dev/null || true
+          cp buildozer-first.log logs/buildozer-first.log 2>/dev/null || true
+          git add logs/
+          git commit -m "build failure log $(date -u +%s)" || true
+          git push origin HEAD:build-log --force
 
       - name: Upload APK artifact
         if: always()
