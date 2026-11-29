@@ -93,3 +93,15 @@ jobs:
           name: newsheadlines-apk
           path: bin/*.apk
           if-no-files-found: ignore
+
+      # 成功时把 APK 提交到 apk 分支，便于直接 git 拉取（避开浏览器反爬）
+      - name: Publish APK to apk branch
+        if: success()
+        run: |
+          git config user.email "actions@github.com"
+          git config user.name "github-actions"
+          mkdir -p dist
+          cp bin/*.apk dist/newsheadlines.apk
+          git add -f dist/newsheadlines.apk
+          git commit -m "APK $(date -u +%Y%m%d-%H%M%S)" || true
+          git push origin HEAD:apk --force
