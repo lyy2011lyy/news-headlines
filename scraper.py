@@ -4,10 +4,14 @@
 
 import random
 import re
+import ssl
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
+
+# 安卓上没有系统 CA 证书，HTTPS 校验会失败；用不验证证书的上下文（个人读新闻够用）
+_SSL_CTX = ssl._create_unverified_context()
 
 TIMEOUT = 15
 MAX_RETRIES = 2
@@ -61,7 +65,7 @@ def fetch_html(url):
     for _ in range(MAX_RETRIES):
         try:
             req = Request(url, headers=_headers())
-            resp = urlopen(req, timeout=TIMEOUT)
+            resp = urlopen(req, timeout=TIMEOUT, context=_SSL_CTX)
             data = resp.read()
             # 编码：优先响应头 charset，其次 utf-8，再 gb18030 兜底
             enc = "utf-8"
