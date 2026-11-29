@@ -1,24 +1,16 @@
 # -*- coding: utf-8 -*-
-"""新闻抓取核心逻辑：内置四站 + 任意网址启发式抓取。桌面 / 安卓通用。"""
+"""新闻抓取核心：只用 Python 标准库（urllib + html.parser），
+不依赖 requests/bs4 等第三方包，确保能被打进 APK。"""
 
-import os
 import random
 import re
+from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
-
-import requests
-from bs4 import BeautifulSoup
-
-# 安卓上保证 SSL 证书可用（certifi 打包进 App 后生效）
-try:
-    import certifi
-    os.environ.setdefault("REQUESTS_CA_BUNDLE", certifi.where())
-except Exception:
-    pass
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
 
 TIMEOUT = 15
 MAX_RETRIES = 2
-DELAY = (1, 3)
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -31,7 +23,6 @@ USER_AGENTS = [
     "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
 ]
 
-# 内置四站：href_pattern 为文章链接特征，用于精确提取
 BUILTIN_SITES = [
     {
         "name": "澎湃新闻",
@@ -65,28 +56,65 @@ def _headers():
 
 
 def fetch_html(url):
-    """抓取页面 HTML，带重试与异常处理；失败抛 RuntimeError。"""
+    """抓取页面 HTML 字符串，带重试与异常处理；失败抛 RuntimeError。"""
     last_err = None
-    for attempt in range(1, MAX_RETRIES + 1):
+    for _ in range(MAX_RETRIES):
         try:
-            resp = requests.get(url, headers=_headers(), timeout=TIMEOUT)
-            resp.raise_for_status()
-            resp.encoding = resp.apparent_encoding or resp.encoding
-            return resp.text
-        except Exception as e:
+            req = Request(url, headers=_headers())
+            resp = urlopen(req, timeout=TIMEOUT)
+            data = resp.read()
+            # 编码：优先响应头 charset，其次 utf-8，再 gb18030 兜底
+            enc = "utf-8"
+            ct = resp.headers.get("Content-Type", "")
+            m = re.search(r"charset=([\w-]+)", ct, re.I)
+            if m:
+                enc = m.group(1)
+            for e in (enc, "utf-8", "gb18030"):
+                try:
+                    return data.decode(e)
+                except (UnicodeDecodeError, LookupError):
+                    continue
+            return data.decode("utf-8", errors="replace")
+        except (HTTPError, URLError, OSError) as e:
             last_err = e
     raise RuntimeError(f"抓取失败：{last_err}")
 
 
-def _extract_by_pattern(soup, base_url, pattern):
-    """按 URL 特征精确提取标题链接。"""
+class _LinkExtractor(HTMLParser):
+    """提取所有 <a href=...>标题</a>，返回 [(标题, href), ...]。"""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links = []
+        self._cur = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self._cur = {"href": dict(attrs).get("href", ""), "text": []}
+
+    def handle_data(self, data):
+        if self._cur is not None:
+            self._cur["text"].append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._cur is not None:
+            title = "".join(self._cur["text"]).strip()
+            self.links.append((title, self._cur["href"]))
+            self._cur = None
+
+
+def _all_links(html):
+    p = _LinkExtractor()
+    p.feed(html)
+    return p.links
+
+
+def _extract_by_pattern(html, base_url, pattern):
     pat = re.compile(pattern)
     seen, items = set(), []
-    for a in soup.find_all("a", href=True):
-        href = a["href"]
+    for title, href in _all_links(html):
         if not pat.search(href):
             continue
-        title = a.get_text(strip=True)
         if len(title) < 6:
             continue
         url = urljoin(base_url, href.split("?", 1)[0])
@@ -97,19 +125,16 @@ def _extract_by_pattern(soup, base_url, pattern):
     return items
 
 
-def _extract_heuristic(soup, base_url):
-    """任意网址的启发式提取：按「像文章链接」打分，取前 40 条。"""
+def _extract_heuristic(html, base_url):
     art_pat = re.compile(
         r"(article|news|story|/p/|\.s?html?|/\d{4}/|/n/|_forward_|\d{4}-\d{2}|\d+\.html)",
-        re.IGNORECASE,
+        re.I,
     )
     base_host = urlparse(base_url).netloc
     scored = {}
-    for a in soup.find_all("a", href=True):
-        href = a["href"]
+    for title, href in _all_links(html):
         if href.startswith(("#", "javascript", "mailto")):
             continue
-        title = a.get_text(strip=True)
         if len(title) < 8:
             continue
         url = urljoin(base_url, href.split("?", 1)[0])
@@ -129,7 +154,6 @@ def _extract_heuristic(soup, base_url):
 
 def extract_items(html, base_url, pattern=None):
     """统一入口：有 href_pattern 走精确提取，否则走启发式。"""
-    soup = BeautifulSoup(html, "html.parser")
     if pattern:
-        return _extract_by_pattern(soup, base_url, pattern)
-    return _extract_heuristic(soup, base_url)
+        return _extract_by_pattern(html, base_url, pattern)
+    return _extract_heuristic(html, base_url)
