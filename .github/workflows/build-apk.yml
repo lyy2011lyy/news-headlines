@@ -73,9 +73,9 @@ jobs:
           git config user.email "actions@github.com"
           git config user.name "github-actions"
           mkdir -p logs
-          cp buildozer.log logs/buildozer.log 2>/dev/null || true
-          cp buildozer-first.log logs/buildozer-first.log 2>/dev/null || true
-          git add logs/
+          cp buildozer.log logs/buildozer-log.txt 2>/dev/null || true
+          cp buildozer-first.log logs/buildozer-first.txt 2>/dev/null || true
+          git add -f logs/
           git commit -m "build failure log $(date -u +%s)" || true
           git push origin HEAD:build-log --force
 
